@@ -26,6 +26,19 @@ export class PostRepository extends Repository(PostModel) {
 }
 ```
 
+Repositories answer instances of the model: each holds the columns of a row, typed by the table, with the getters and methods of the model class. `static hidden` leaves columns out of the JSON form of an instance and `static appends` adds getters to it. Instances survive caches and queued jobs, and `this.hydrate(rows)` turns the rows of a custom query into instances.
+
+```ts
+export class PostModel extends DrizzleModel(posts) {
+	public static override readonly hidden = ['authorId'] as const;
+	public static override readonly appends = ['slug'] as const;
+
+	public get slug(): string {
+		return this.title.toLowerCase().replaceAll(' ', '-');
+	}
+}
+```
+
 The application connects with `DrizzleModule`:
 
 ```ts
@@ -44,7 +57,20 @@ Writes join the transaction open on the connection. Actions open one for you (se
 
 ## Caches
 
-`MnemosyneModule` provides a memory cache (`Cache.memory`) and caches over the stores you give it (`Cache.store(name)`), such as Redis from `@elysiumjs/redis` or Workers KV from `@elysiumjs/workers`. `CacheInterceptor` caches route results.
+`MnemosyneModule` provides a memory cache (`Cache.memory`) and caches over the stores you give it (`Cache.store(name)`), such as Redis from `@elysiumjs/redis` or Workers KV from `@elysiumjs/workers`. `CacheInterceptor` caches route results. Cached values are written as JSON with their types, so a read gives back a copy, with its dates and model instances.
+
+Repositories can read through a cache. Set the defaults once on the module, and let a repository change them or opt out:
+
+```ts
+MnemosyneModule.with({ repositories: { cache: { store: 'redis', ttl: 300_000 } } });
+
+@Service.register()
+export class CountryRepository extends Repository(CountryModel) {
+	public static override readonly cache = { ttl: 86_400_000 };
+}
+```
+
+`find()` and `findBy()` read through the cache, and writes forget what they change once the transaction commits. Entries are kept per model, table schema and tenant, so a change of columns never reads stale rows.
 
 ## Reference
 
